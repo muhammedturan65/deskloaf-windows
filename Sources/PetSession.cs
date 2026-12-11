@@ -6,6 +6,7 @@ namespace DeskLoaf
     {
         private const double ManualIdleHold = 90.0;
         private const double WakeSettle = 2.0;
+        private const double Epsilon = 1e-6;
 
         public readonly PetPlayer Player;
         private readonly BehaviorScheduler _scheduler;
@@ -35,21 +36,13 @@ namespace DeskLoaf
         public bool Paused
         {
             get { return _paused; }
-            set
-            {
-                _paused = value;
-                ResumeIfVisible();
-            }
+            set { _paused = value; ResumeIfVisible(); }
         }
 
         public bool Hidden
         {
             get { return _hidden; }
-            set
-            {
-                _hidden = value;
-                ResumeIfVisible();
-            }
+            set { _hidden = value; ResumeIfVisible(); }
         }
 
         public bool IsSuspended { get { return _paused || _hidden; } }
@@ -59,7 +52,8 @@ namespace DeskLoaf
             get
             {
                 if (IsSuspended) return null;
-                return Math.Min(Player.NextUpdate, _wait ?? double.PositiveInfinity);
+                double waitVal = (_wait.HasValue && _wait.Value > 0) ? _wait.Value : double.PositiveInfinity;
+                return Math.Min(Math.Max(0.016, Player.NextUpdate), waitVal);
             }
         }
 
@@ -68,10 +62,7 @@ namespace DeskLoaf
             if (!Player.Supports(activity)) return;
             ClearWait();
             _manualActivity = activity;
-            if (activity.Kind == ActivityKind.Yawn)
-            {
-                _scheduler.RecordYawn(_activeTime);
-            }
+            if (activity.Kind == ActivityKind.Yawn) _scheduler.RecordYawn(_activeTime);
             Player.Select(activity, null, !IsSuspended);
             Reconcile();
         }
@@ -80,10 +71,7 @@ namespace DeskLoaf
         {
             if (IsSuspended || Player.IsDemo) return;
             _manualActivity = null;
-            if (!_autonomous)
-            {
-                _autonomous = true;
-            }
+            if (!_autonomous) _autonomous = true;
             if (Player.IsSeated || Player.IsLoafing || Player.IsSleeping)
             {
                 _wait = 0;
@@ -94,10 +82,7 @@ namespace DeskLoaf
         public void TriggerPetReaction()
         {
             if (IsSuspended || Player.IsDemo) return;
-            if (Player.IsSleeping || Player.IsLoafing)
-            {
-                Select(Activity.Seated);
-            }
+            if (Player.IsSleeping || Player.IsLoafing) Select(Activity.Seated);
             else if (Player.IsSeated)
             {
                 if (Player.Supports(Activity.Stretch)) Select(Activity.Stretch);
@@ -133,15 +118,20 @@ namespace DeskLoaf
 
         public void Advance(double delta)
         {
-            if (IsSuspended) return;
+            if (IsSuspended || delta <= 0) return;
             double remaining = delta;
-            while (remaining > 0)
+            int guard = 0;
+            while (remaining > 1e-9 && guard++ < 500)
             {
-                double step = Math.Min(remaining, Math.Min(Player.TimeToCycleEnd, _wait ?? double.PositiveInfinity));
+                double cycleLimit = Player.TimeToCycleEnd > 1e-9 ? Player.TimeToCycleEnd : 0.016;
+                double waitLimit = (_wait.HasValue && _wait.Value > 1e-9) ? _wait.Value : double.PositiveInfinity;
+                double step = Math.Min(remaining, Math.Min(cycleLimit, waitLimit));
+                if (step <= 0) break;
+
                 Player.Advance(step);
                 _activeTime += step;
                 remaining -= step;
-                if (_wait.HasValue) _wait = _wait.Value - step;
+                if (_wait.HasValue) _wait = Math.Max(0.0, _wait.Value - step);
                 Reconcile();
             }
         }
@@ -170,13 +160,13 @@ namespace DeskLoaf
                     (manual.Kind == ActivityKind.Sleep && Player.IsSleeping))
                 {
                     if (!_wait.HasValue) _wait = ManualIdleHold;
-                    if (_wait.Value != 0) return;
+                    if (_wait.Value > Epsilon) return;
                     Player.Select(Activity.Seated, null, true);
                 }
                 else if (manual.Kind == ActivityKind.Loaf && Player.IsLoafing)
                 {
                     if (!_wait.HasValue) _wait = ManualIdleHold;
-                    if (_wait.Value != 0) return;
+                    if (_wait.Value > Epsilon) return;
                     Player.Select(Activity.Seated, null, true);
                 }
                 else if (manual.Kind == ActivityKind.Walk || manual.Kind == ActivityKind.Yawn || manual.Kind == ActivityKind.Stretch)
@@ -195,12 +185,12 @@ namespace DeskLoaf
             {
                 if (!_wait.HasValue)
                 {
-                    double cycle = Player.TimeToCycleEnd;
-                    double limit = Math.Floor(_scheduler.Profile.SleepSeconds.Max / cycle);
+                    double cycle = Math.Max(0.1, Player.TimeToCycleEnd);
+                    double limit = Math.Max(1.0, Math.Floor(_scheduler.Profile.SleepSeconds.Max / cycle));
                     double cycles = Math.Max(1.0, Math.Min(limit, Math.Ceiling(_scheduler.SleepDelay(_level) / cycle)));
                     _wait = cycles * cycle;
                 }
-                if (_wait.Value == 0)
+                if (_wait.Value <= Epsilon)
                 {
                     _wait = null;
                     ScheduledAction chosen = _scheduler.Choose(_activeTime, "sleep", Player.X,
@@ -223,7 +213,7 @@ namespace DeskLoaf
             if (Player.IsLoafing)
             {
                 if (!_wait.HasValue) _wait = _scheduler.LoafDelay(_level);
-                if (_wait.Value != 0) return;
+                if (_wait.Value > Epsilon) return;
                 _wait = null;
                 _scheduler.RecordRest("loaf");
                 ScheduledAction chosen = _scheduler.Choose(_activeTime, "loaf", Player.X,
@@ -244,7 +234,7 @@ namespace DeskLoaf
             {
                 _wait = _stretchAfterWake ? WakeSettle : _scheduler.SeatedDelay(_level);
             }
-            if (_wait.Value != 0) return;
+            if (_wait.Value > Epsilon) return;
 
             _wait = null;
             if (_stretchAfterWake)

@@ -385,11 +385,11 @@ namespace DeskLoaf
             double? next = _session.NextUpdate;
             if (_layout == null || _systemSleeping || !next.HasValue) return;
 
-            double delay = Math.Max(next.Value, 0.001);
+            double delay = Math.Max(next.Value, 0.016);
             _previousTick = _clock.Elapsed.TotalSeconds;
             _scheduledDelay = delay;
 
-            _timer = new DispatcherTimer(DispatcherPriority.Render);
+            _timer = new DispatcherTimer(DispatcherPriority.Normal);
             _timer.Interval = TimeSpan.FromSeconds(delay);
             _timer.Tick += delegate
             {

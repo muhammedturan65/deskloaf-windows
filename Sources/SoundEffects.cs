@@ -7,21 +7,12 @@ namespace DeskLoaf
     public static class SoundEffects
     {
         private const int SampleRate = 22050;
+        private static SoundPlayer _activePlayer;
+        private static MemoryStream _activeStream;
 
-        public static void PlayMeow()
-        {
-            PlaySamples(SynthesizeMeow());
-        }
-
-        public static void PlayPurr()
-        {
-            PlaySamples(SynthesizePurr());
-        }
-
-        public static void PlayChime()
-        {
-            PlaySamples(SynthesizeChime());
-        }
+        public static void PlayMeow() { PlaySamples(SynthesizeMeow()); }
+        public static void PlayPurr() { PlaySamples(SynthesizePurr()); }
+        public static void PlayChime() { PlaySamples(SynthesizeChime()); }
 
         private static short[] SynthesizeMeow()
         {
@@ -66,13 +57,9 @@ namespace DeskLoaf
             for (int i = 0; i < count; i++)
             {
                 double sec = (double)i / SampleRate;
-                double n1 = i < count / 2
-                    ? Math.Sin(2.0 * Math.PI * 523.25 * sec) * Math.Exp(-sec * 8.0)
-                    : 0;
+                double n1 = i < count / 2 ? Math.Sin(2.0 * Math.PI * 523.25 * sec) * Math.Exp(-sec * 8.0) : 0;
                 double t2 = sec - 0.20;
-                double n2 = t2 >= 0
-                    ? Math.Sin(2.0 * Math.PI * 659.25 * t2) * Math.Exp(-t2 * 7.0)
-                    : 0;
+                double n2 = t2 >= 0 ? Math.Sin(2.0 * Math.PI * 659.25 * t2) * Math.Exp(-t2 * 7.0) : 0;
                 double val = (n1 + n2) * 0.24;
                 samples[i] = (short)(Math.Max(-1.0, Math.Min(1.0, val)) * short.MaxValue);
             }
@@ -83,15 +70,13 @@ namespace DeskLoaf
         {
             try
             {
-                byte[] wav = BuildWav(samples);
-                MemoryStream ms = new MemoryStream(wav);
-                SoundPlayer player = new SoundPlayer(ms);
-                player.Play();
+                if (_activePlayer != null) { _activePlayer.Stop(); _activePlayer.Dispose(); _activePlayer = null; }
+                if (_activeStream != null) { _activeStream.Dispose(); _activeStream = null; }
+                _activeStream = new MemoryStream(BuildWav(samples));
+                _activePlayer = new SoundPlayer(_activeStream);
+                _activePlayer.Play();
             }
-            catch
-            {
-                // Ignore audio device errors.
-            }
+            catch { }
         }
 
         private static byte[] BuildWav(short[] samples)
@@ -113,10 +98,7 @@ namespace DeskLoaf
                 bw.Write((short)16);
                 bw.Write(new char[] { 'd', 'a', 't', 'a' });
                 bw.Write(dataBytes);
-                for (int i = 0; i < samples.Length; i++)
-                {
-                    bw.Write(samples[i]);
-                }
+                for (int i = 0; i < samples.Length; i++) bw.Write(samples[i]);
                 return ms.ToArray();
             }
         }

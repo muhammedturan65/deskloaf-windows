@@ -403,10 +403,12 @@ namespace DeskLoaf
         public void Advance(double delta)
         {
             double remaining = delta;
-            while (remaining > 0)
+            int guard = 0;
+            while (remaining > 1e-9 && guard++ < 500)
             {
                 RouteFromRest();
                 double end = CycleDuration;
+                if (end - _elapsed <= 1e-9) { FinishCycle(); continue; }
                 double step = Math.Min(remaining, end - _elapsed);
                 if (_phase.Kind == PhaseKind.Walk)
                 {
